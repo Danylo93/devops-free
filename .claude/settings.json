@@ -1,0 +1,39 @@
+{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_TOKEN}"
+      }
+    },
+    "terraform": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "./iac/terraform"],
+      "description": "Acesso leitura/escrita aos arquivos Terraform do projeto"
+    }
+  },
+  "permissions": {
+    "allow": [
+      "Bash(terraform fmt*)",
+      "Bash(terraform validate*)",
+      "Bash(terraform init*)",
+      "Bash(atmos terraform*)",
+      "Bash(atmos describe*)",
+      "Bash(git status)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git add iac/* gitops/* apps/* specs/* .claude/*)",
+      "Bash(aws ecr*)",
+      "Bash(aws ec2 describe*)",
+      "Bash(kubectl get*)",
+      "Bash(kubectl describe*)"
+    ],
+    "deny": [
+      "Bash(terraform destroy*)",
+      "Bash(terraform apply*)",
+      "Bash(git push --force*)",
+      "Bash(rm -rf*)"
+    ]
+  }
+}

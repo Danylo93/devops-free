@@ -1,0 +1,17 @@
+# Terraform — estados contêm secrets (db_password, k3s_token)
+*.tfstate
+*.tfstate.*
+terraform.tfstate.d/
+.terraform/
+terraform.tfvars
+
+# Credenciais
+*.pem
+.env
+
+# Node
+node_modules/
+dist/
+
+# SO / editor
+.DS_Store

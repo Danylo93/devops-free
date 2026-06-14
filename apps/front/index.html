@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>devops-free · Chat</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <h1>⚡ devops-free</h1>
+        <span class="badge" id="status">verificando…</span>
+        <button class="btn-new-chat" id="new-chat" title="Nova conversa">+ novo chat</button>
+      </header>
+
+      <section class="chat" id="chat" aria-live="polite" aria-label="Conversa"></section>
+
+      <form class="composer" id="composer" aria-label="Escrever mensagem">
+        <textarea
+          id="input"
+          rows="1"
+          placeholder="Pergunte sobre k8s, Terraform, ArgoCD… (Enter para enviar)"
+          autocomplete="off"
+          required
+        ></textarea>
+        <button type="submit" id="send">Enviar</button>
+      </form>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

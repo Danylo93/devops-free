@@ -1,0 +1,11 @@
+---
+profile: basic
+
+exclude_paths:
+  - .git/
+
+warn_list:
+  - yaml[line-length]   # linhas longas são ok no lab
+
+skip_list:
+  - no-changed-when     # alguns comandos são intencionalmente sem changed_when no lab

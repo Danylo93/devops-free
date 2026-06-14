@@ -1,0 +1,127 @@
+---
+# Substitui scripts/bootstrap-cluster.sh com idempotência completa.
+# Uso:
+#   cd ansible
+#   ansible-playbook playbooks/bootstrap.yml
+#   ANTHROPIC_API_KEY=sk-ant-... ansible-playbook playbooks/bootstrap.yml
+#
+# O que este playbook faz:
+#   1. Copia o kubeconfig do EC2 para ~/.kube/config-devops-free
+#   2. Cria o Secret 'anthropic' (se ANTHROPIC_API_KEY definida)
+#   3. Aplica gitops/manifests/
+#   4. Aguarda rollouts
+#   5. Imprime URLs de smoke test
+
+- name: Bootstrap — kubeconfig + apps no k3s
+  hosts: control_plane
+  gather_facts: false
+
+  tasks:
+    - name: Aguardar SSH disponível
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: Buscar kubeconfig do node
+      ansible.builtin.fetch:
+        src:  "{{ k3s.kubeconfig_remote }}"
+        dest: /tmp/k3s-raw.yaml
+        flat: true
+      become: true
+
+    - name: Substituir 127.0.0.1 pelo IP público no kubeconfig
+      ansible.builtin.replace:
+        path:    /tmp/k3s-raw.yaml
+        regexp:  '127\.0\.0\.1'
+        replace: "{{ project.ec2_ip }}"
+      delegate_to: localhost
+
+    - name: Garantir diretório ~/.kube
+      ansible.builtin.file:
+        path:  "{{ k3s.kubeconfig_local | dirname }}"
+        state: directory
+        mode:  "0700"
+      delegate_to: localhost
+
+    - name: Salvar kubeconfig localmente
+      ansible.builtin.copy:
+        src:  /tmp/k3s-raw.yaml
+        dest: "{{ k3s.kubeconfig_local }}"
+        mode: "0600"
+      delegate_to: localhost
+
+    - name: Verificar nodes do cluster
+      ansible.builtin.command:
+        cmd: kubectl get nodes
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+      delegate_to: localhost
+      register: nodes_out
+      changed_when: false
+
+    - name: Exibir nodes
+      ansible.builtin.debug:
+        msg: "{{ nodes_out.stdout_lines }}"
+
+    - name: Criar Secret 'anthropic' com a API key
+      ansible.builtin.command:
+        cmd: >
+          kubectl create secret generic anthropic
+          --from-literal=api-key={{ lookup('env', 'ANTHROPIC_API_KEY') }}
+          --dry-run=client -o yaml
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+      delegate_to: localhost
+      register: secret_yaml
+      when: lookup('env', 'ANTHROPIC_API_KEY') != ''
+      changed_when: false
+
+    - name: Aplicar Secret 'anthropic'
+      ansible.builtin.shell:
+        cmd: "echo '{{ secret_yaml.stdout }}' | kubectl apply -f -"
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+      delegate_to: localhost
+      when:
+        - lookup('env', 'ANTHROPIC_API_KEY') != ''
+        - secret_yaml is defined
+
+    - name: Aviso — ANTHROPIC_API_KEY não definida
+      ansible.builtin.debug:
+        msg: >
+          ⚠ ANTHROPIC_API_KEY não definida — /api/chat responderá 503.
+          Execute: ANTHROPIC_API_KEY=sk-ant-... ansible-playbook playbooks/bootstrap.yml
+      when: lookup('env', 'ANTHROPIC_API_KEY') == ''
+
+    - name: Aplicar manifests das aplicações
+      ansible.builtin.command:
+        cmd: "kubectl apply -f {{ manifests.apps }}/"
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+      delegate_to: localhost
+      register: apply_out
+
+    - name: Resultado do apply
+      ansible.builtin.debug:
+        msg: "{{ apply_out.stdout_lines }}"
+
+    - name: Aguardar rollout do front
+      ansible.builtin.command:
+        cmd: kubectl rollout status deploy/front -n default --timeout=180s
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+      delegate_to: localhost
+
+    - name: Aguardar rollout do back
+      ansible.builtin.command:
+        cmd: kubectl rollout status deploy/back -n default --timeout=180s
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+      delegate_to: localhost
+
+    - name: URLs de smoke test
+      ansible.builtin.debug:
+        msg:
+          - "front:    http://{{ project.ec2_ip }}/"
+          - "health:   http://{{ project.ec2_ip }}/api/health"
+          - "ArgoCD:   http://{{ project.ec2_ip }}:{{ ports.argocd }}"
+          - "kubeconfig: {{ k3s.kubeconfig_local }}"

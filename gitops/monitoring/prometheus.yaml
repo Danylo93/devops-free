@@ -1,0 +1,125 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: victoria-metrics
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: victoria-metrics
+rules:
+  - apiGroups: [""]
+    resources: [nodes, nodes/proxy, services, endpoints, pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get]
+  - nonResourceURLs: [/metrics, /metrics/cadvisor]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: victoria-metrics
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: victoria-metrics
+subjects:
+  - kind: ServiceAccount
+    name: victoria-metrics
+    namespace: monitoring
+---
+# VictoriaMetrics single-node: drop-in replacement do Prometheus.
+# Imagem ~30MB, RAM ~30-50MB (vs Prometheus 300MB imagem / 200MB RAM).
+# API 100% compatível: /api/v1/query, /api/v1/query_range, scrape configs idênticos.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victoria-metrics
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: victoria-metrics
+  template:
+    metadata:
+      labels:
+        app: victoria-metrics
+    spec:
+      serviceAccountName: victoria-metrics
+      containers:
+        - name: victoria-metrics
+          image: victoriametrics/victoria-metrics:v1.102.1
+          args:
+            - -promscrape.config=/etc/vm/scrape.yaml
+            - -retentionPeriod=7d
+            - -storageDataPath=/victoria-metrics-data
+            - -selfScrapeInterval=10s
+          ports:
+            - containerPort: 8428
+          volumeMounts:
+            - name: config
+              mountPath: /etc/vm
+            - name: data
+              mountPath: /victoria-metrics-data
+          resources:
+            requests:
+              cpu:    30m
+              memory: 50Mi
+            limits:
+              cpu:    300m
+              memory: 200Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8428
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+            items:
+              - key: scrape.yaml
+                path: scrape.yaml
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoria-metrics
+  namespace: monitoring
+  # Alias 'prometheus' para o Grafana datasource não precisar mudar
+  labels:
+    app: victoria-metrics
+spec:
+  selector:
+    app: victoria-metrics
+  ports:
+    - name: http
+      port: 9090          # mesma porta que o Prometheus
+      targetPort: 8428
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoria-metrics-nodeport
+  namespace: monitoring
+spec:
+  selector:
+    app: victoria-metrics
+  ports:
+    - port: 9090
+      targetPort: 8428
+      nodePort: 30909
+  type: NodePort

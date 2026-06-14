@@ -1,0 +1,11 @@
+# Copie para terraform.tfvars e preencha os valores.
+# NUNCA commitar o terraform.tfvars real.
+
+key_name     = "k3s-key"       # nome do EC2 Key Pair na AWS Console
+worker_count = 0               # 0 = single-node Free Tier
+
+db_username  = "admin"
+
+# Variáveis sensíveis — passe via env var, não aqui:
+#   export TF_VAR_k3s_token=$(openssl rand -hex 16)
+#   export TF_VAR_db_password="SuaSenhaForte123!"

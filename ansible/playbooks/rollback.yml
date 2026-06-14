@@ -1,0 +1,81 @@
+---
+# Rollback rápido de um deployment.
+# Uso:
+#   cd ansible
+#   ansible-playbook playbooks/rollback.yml -e "deployment=back"
+#   ansible-playbook playbooks/rollback.yml -e "deployment=back image=app-back:abc1234"
+
+- name: Rollback deployment
+  hosts: control_plane
+  gather_facts: false
+
+  vars:
+    deployment: "back"    # sobrescreva com -e "deployment=front"
+    namespace:  "default"
+    image:      ""        # se vazio, usa kubectl rollout undo
+
+  tasks:
+    - name: Estado atual antes do rollback
+      ansible.builtin.command:
+        cmd: kubectl get deploy {{ deployment }} -n {{ namespace }} -o wide
+      delegate_to: localhost
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+      register: before
+      changed_when: false
+
+    - name: Exibir estado atual
+      ansible.builtin.debug:
+        msg: "{{ before.stdout_lines }}"
+
+    - name: Histórico de revisões
+      ansible.builtin.command:
+        cmd: kubectl rollout history deploy/{{ deployment }} -n {{ namespace }}
+      delegate_to: localhost
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+      register: history
+      changed_when: false
+
+    - name: Exibir histórico
+      ansible.builtin.debug:
+        msg: "{{ history.stdout_lines }}"
+
+    - name: Rollback para revisão anterior
+      ansible.builtin.command:
+        cmd: kubectl rollout undo deploy/{{ deployment }} -n {{ namespace }}
+      delegate_to: localhost
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+      when: image == ''
+
+    - name: Rollback para imagem específica
+      ansible.builtin.command:
+        cmd: >
+          kubectl set image deploy/{{ deployment }}
+          {{ deployment }}={{ project.ecr_registry }}/{{ image }}
+          -n {{ namespace }}
+      delegate_to: localhost
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+      when: image != ''
+
+    - name: Aguardar rollout pós-rollback
+      ansible.builtin.command:
+        cmd: kubectl rollout status deploy/{{ deployment }} -n {{ namespace }} --timeout=120s
+      delegate_to: localhost
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+
+    - name: Verificar estado após rollback
+      ansible.builtin.command:
+        cmd: kubectl get pods -l app={{ deployment }} -n {{ namespace }}
+      delegate_to: localhost
+      environment:
+        KUBECONFIG: "{{ k3s.kubeconfig_local }}"
+      register: after
+      changed_when: false
+
+    - name: Exibir pods após rollback
+      ansible.builtin.debug:
+        msg: "{{ after.stdout_lines }}"

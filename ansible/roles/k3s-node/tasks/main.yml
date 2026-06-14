@@ -1,0 +1,72 @@
+---
+- name: Instalar pacotes essenciais
+  ansible.builtin.dnf:
+    name:  "{{ k3s_node_packages }}"
+    state: present
+
+- name: Adicionar repositório do k6
+  ansible.builtin.dnf:
+    name:  "{{ k6_rpm_repo }}"
+    state: present
+    disable_gpg_check: true
+  when: install_k6
+
+- name: Instalar k6
+  ansible.builtin.dnf:
+    name:  k6
+    state: present
+  when: install_k6
+
+- name: Configurar parâmetros de kernel (sysctl)
+  ansible.posix.sysctl:
+    name:   "{{ item.key }}"
+    value:  "{{ item.value }}"
+    state:  present
+    reload: true
+  loop: "{{ k3s_node_sysctl | dict2items }}"
+
+- name: Criar ~/.kube para ec2-user
+  ansible.builtin.file:
+    path:  /home/ec2-user/.kube
+    state: directory
+    owner: ec2-user
+    group: ec2-user
+    mode:  "0700"
+
+- name: Copiar kubeconfig do k3s para ec2-user
+  ansible.builtin.copy:
+    src:        /etc/rancher/k3s/k3s.yaml
+    dest:       /home/ec2-user/.kube/config
+    remote_src: true
+    owner:      ec2-user
+    group:      ec2-user
+    mode:       "0600"
+  ignore_errors: true   # pode não existir ainda se k3s ainda está subindo
+
+- name: Configurar KUBECONFIG no .bashrc do ec2-user
+  ansible.builtin.lineinfile:
+    path:   /home/ec2-user/.bashrc
+    line:   "export KUBECONFIG=/home/ec2-user/.kube/config"
+    regexp: "^export KUBECONFIG="
+    state:  present
+    create: true
+
+- name: Alias kubectl → k no .bashrc
+  ansible.builtin.lineinfile:
+    path:   /home/ec2-user/.bashrc
+    line:   "alias k=kubectl"
+    regexp: "^alias k="
+    state:  present
+
+- name: Configurar rotação de log do k3s
+  ansible.builtin.copy:
+    dest:  /etc/logrotate.d/k3s
+    mode:  "0644"
+    content: |
+      /var/log/k3s.log {
+          daily
+          rotate 7
+          compress
+          missingok
+          notifempty
+      }

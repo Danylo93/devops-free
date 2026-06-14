@@ -1,0 +1,63 @@
+# Definições de SLO — devops-free
+# Fonte de verdade. Qualquer mudança aqui deve refletir nas alert rules do prometheus-config.yaml.
+
+service: app-back
+version: "1.0"
+owner: sre-team
+review_period: quarterly
+
+slos:
+  - name: chat-availability
+    description: "Requisições ao /api/chat que retornam HTTP 2xx ou 4xx (erros de cliente não contam)"
+    sli:
+      type: availability
+      good_events:    "appback_http_requests_total{path='/api/chat', status!~'5..'}"
+      total_events:   "appback_http_requests_total{path='/api/chat'}"
+    target: 0.995        # 99.5%
+    window: 30d
+    error_budget:
+      allowed_downtime_per_month: "3h 36m"
+      allowed_error_rate:         "0.5%"
+    alerts:
+      - name: SLOErrorBudgetFastBurn
+        burn_rate: 6
+        window: 1h
+        severity: critical
+        action: "Verificar logs do back, status da API Claude, reiniciar pod se necessário"
+      - name: SLOErrorBudgetSlowBurn
+        burn_rate: 1
+        window: 6h
+        severity: warning
+        action: "Investigar tendência antes do próximo sprint"
+
+  - name: chat-latency
+    description: "95% das requisições ao /api/chat completam em menos de 30 segundos"
+    sli:
+      type: latency
+      metric: "appback_http_request_duration_seconds"
+      label_filter: "path='/api/chat'"
+      percentile: 95
+    target_seconds: 30
+    window: 7d
+    notes: >
+      LLMs têm latência alta por natureza. 30s é conservador — revisar após
+      3 meses de dados históricos.
+    alerts:
+      - name: HighP95Latency
+        threshold_seconds: 30
+        window: 5m
+        severity: warning
+
+  - name: health-availability
+    description: "O endpoint /api/health responde 200 em 99.9% das vezes"
+    sli:
+      type: availability
+      good_events:  "appback_http_requests_total{path='/api/health', status='200'}"
+      total_events: "appback_http_requests_total{path='/api/health'}"
+    target: 0.999        # 99.9%
+    window: 30d
+    error_budget:
+      allowed_downtime_per_month: "43m 49s"
+    notes: >
+      Se o health check falha, o k8s mata o pod (livenessProbe).
+      SLO alto aqui detecta problemas de infraestrutura, não de código.

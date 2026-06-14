@@ -1,0 +1,24 @@
+---
+# Variáveis compartilhadas por todos os grupos
+
+project:
+  name: devops-free
+  region: us-east-1
+  ecr_registry: "983881957978.dkr.ecr.us-east-1.amazonaws.com"
+  ec2_ip: "35.172.234.57"
+
+k3s:
+  kubeconfig_remote: /etc/rancher/k3s/k3s.yaml
+  kubeconfig_local:  "{{ lookup('env', 'HOME') }}/.kube/config-devops-free"
+
+# Portas de acesso (NodePort)
+ports:
+  argocd:       30808
+  prometheus:   30909
+  grafana:      30300
+  alertmanager: 30093
+
+# Diretórios relativos ao root do repositório (usado nos playbooks)
+manifests:
+  apps:       "{{ playbook_dir }}/../../gitops/manifests"
+  monitoring: "{{ playbook_dir }}/../../gitops/monitoring"

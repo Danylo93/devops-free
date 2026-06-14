@@ -1,0 +1,195 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasources
+  namespace: monitoring
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        url: http://victoria-metrics:9090
+        isDefault: true
+        access: proxy
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-provider
+  namespace: monitoring
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: devops-free
+        folder: devops-free
+        type: file
+        options:
+          path: /var/lib/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-slo
+  namespace: monitoring
+data:
+  slo.json: |
+    {
+      "title": "devops-free — SLO Dashboard",
+      "uid": "devops-free-slo",
+      "schemaVersion": 39,
+      "refresh": "30s",
+      "time": {"from": "now-1h", "to": "now"},
+      "panels": [
+        {
+          "id": 1, "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+          "title": "Availability SLO (30d)", "type": "gauge",
+          "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0.99, "max": 1,
+            "thresholds": {"mode": "absolute", "steps": [
+              {"color": "red", "value": null},
+              {"color": "yellow", "value": 0.99},
+              {"color": "green", "value": 0.995}
+            ]}}},
+          "targets": [{"expr": "1 - (sum(rate(appback_http_requests_total{status=~\"5..\"}[30d])) / sum(rate(appback_http_requests_total[30d])))", "refId": "A"}],
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}
+        },
+        {
+          "id": 2, "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0},
+          "title": "Error Budget Restante (%)", "type": "stat",
+          "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100,
+            "thresholds": {"mode": "absolute", "steps": [
+              {"color": "red", "value": null},
+              {"color": "yellow", "value": 25},
+              {"color": "green", "value": 50}
+            ]}}},
+          "targets": [{"expr": "((1 - (sum(rate(appback_http_requests_total{status=~\"5..\"}[30d])) / sum(rate(appback_http_requests_total[30d])))) - 0.995) / 0.005 * 100", "refId": "A"}],
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}
+        },
+        {
+          "id": 3, "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
+          "title": "Taxa de Erro 5m", "type": "stat",
+          "fieldConfig": {"defaults": {"unit": "percentunit",
+            "thresholds": {"mode": "absolute", "steps": [
+              {"color": "green", "value": null},
+              {"color": "yellow", "value": 0.005},
+              {"color": "red", "value": 0.01}
+            ]}}},
+          "targets": [{"expr": "sum(rate(appback_http_requests_total{status=~\"5..\"}[5m])) / sum(rate(appback_http_requests_total[5m]))", "refId": "A"}],
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}
+        },
+        {
+          "id": 4, "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0},
+          "title": "P95 Latência /api/chat", "type": "stat",
+          "fieldConfig": {"defaults": {"unit": "s",
+            "thresholds": {"mode": "absolute", "steps": [
+              {"color": "green", "value": null},
+              {"color": "yellow", "value": 10},
+              {"color": "red", "value": 30}
+            ]}}},
+          "targets": [{"expr": "histogram_quantile(0.95, rate(appback_http_request_duration_seconds_bucket{path=\"/api/chat\"}[5m]))", "refId": "A"}],
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}
+        },
+        {
+          "id": 5, "gridPos": {"h": 7, "w": 12, "x": 0, "y": 4},
+          "title": "Request Rate (req/s)", "type": "timeseries",
+          "fieldConfig": {"defaults": {"unit": "reqps"}},
+          "targets": [
+            {"expr": "sum(rate(appback_http_requests_total[1m])) by (path)", "legendFormat": "{{path}}", "refId": "A"}
+          ]
+        },
+        {
+          "id": 6, "gridPos": {"h": 7, "w": 12, "x": 12, "y": 4},
+          "title": "Taxa de Erro por Status", "type": "timeseries",
+          "fieldConfig": {"defaults": {"unit": "percentunit"}},
+          "targets": [
+            {"expr": "sum(rate(appback_http_requests_total{status=~\"5..\"}[5m])) / sum(rate(appback_http_requests_total[5m]))", "legendFormat": "error rate", "refId": "A"},
+            {"expr": "sum(rate(appback_http_requests_total{status=~\"4..\"}[5m])) / sum(rate(appback_http_requests_total[5m]))", "legendFormat": "4xx rate", "refId": "B"}
+          ]
+        },
+        {
+          "id": 7, "gridPos": {"h": 7, "w": 24, "x": 0, "y": 11},
+          "title": "Latência por Percentil (P50 / P95 / P99)", "type": "timeseries",
+          "fieldConfig": {"defaults": {"unit": "s"}},
+          "targets": [
+            {"expr": "histogram_quantile(0.50, rate(appback_http_request_duration_seconds_bucket[5m]))", "legendFormat": "p50", "refId": "A"},
+            {"expr": "histogram_quantile(0.95, rate(appback_http_request_duration_seconds_bucket[5m]))", "legendFormat": "p95", "refId": "B"},
+            {"expr": "histogram_quantile(0.99, rate(appback_http_request_duration_seconds_bucket[5m]))", "legendFormat": "p99", "refId": "C"}
+          ]
+        }
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:11.1.0
+          ports:
+            - containerPort: 3000
+          env:
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              value: "devops-free"   # troque em produção
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: "false"
+            - name: GF_ANALYTICS_REPORTING_ENABLED
+              value: "false"
+            - name: GF_INSTALL_PLUGINS
+              value: ""
+          volumeMounts:
+            - name: datasources
+              mountPath: /etc/grafana/provisioning/datasources
+            - name: dashboards-provider
+              mountPath: /etc/grafana/provisioning/dashboards
+            - name: dashboards
+              mountPath: /var/lib/grafana/dashboards
+          resources:
+            requests:
+              cpu: 50m
+              memory: 80Mi
+            limits:
+              cpu: 200m
+              memory: 180Mi
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: datasources
+          configMap:
+            name: grafana-datasources
+        - name: dashboards-provider
+          configMap:
+            name: grafana-dashboards-provider
+        - name: dashboards
+          configMap:
+            name: grafana-dashboard-slo
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  selector:
+    app: grafana
+  ports:
+    - port: 3000
+      targetPort: 3000
+      nodePort: 30300
+  type: NodePort

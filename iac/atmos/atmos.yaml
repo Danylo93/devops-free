@@ -1,0 +1,17 @@
+base_path: "../.."
+
+components:
+  terraform:
+    base_path: "iac/environments"
+    apply_auto_approve: false
+    deploy_run_init: true
+
+stacks:
+  base_path: "iac/atmos/stacks"
+  included_paths:
+    - "**/*.yaml"
+  name_pattern: "{environment}"
+
+logs:
+  file: "/dev/stderr"
+  level: Info

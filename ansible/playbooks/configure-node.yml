@@ -1,0 +1,24 @@
+---
+# Configura o node EC2 após o provisionamento Terraform.
+# Instala ferramentas, ajusta kernel params e configura o ambiente de trabalho.
+# Uso:
+#   cd ansible
+#   ansible-playbook playbooks/configure-node.yml
+
+- name: Configurar node k3s
+  hosts: control_plane
+  become: true
+  gather_facts: true
+
+  roles:
+    - k3s-node
+
+  post_tasks:
+    - name: Exibir resumo
+      ansible.builtin.debug:
+        msg:
+          - "✓ Node configurado: {{ inventory_hostname }}"
+          - "  OS: {{ ansible_distribution }} {{ ansible_distribution_version }}"
+          - "  Kernel: {{ ansible_kernel }}"
+          - "  RAM: {{ (ansible_memtotal_mb / 1024) | round(1) }} GB"
+          - "  Ferramentas instaladas: htop, jq, nc, k6, aws-cli"

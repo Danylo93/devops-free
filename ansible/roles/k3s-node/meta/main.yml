@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  role_name:    k3s-node
+  description:  "Configura o node EC2 com k3s: pacotes, sysctl, kubeconfig e ferramentas de operação."
+  min_ansible_version: "2.14"
+
+dependencies: []
